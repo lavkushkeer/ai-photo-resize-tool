@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AI Photo Resize Tool</title>
+  <style>
+    :root{--card:#ffffff;--bg:#f3f4f6;--accent:#0b74da}
+    body{font-family:Inter,system-ui,Arial;background:var(--bg);margin:0;padding:20px;display:flex;justify-content:center}
+    .app{width:960px;max-width:96vw;background:var(--card);border-radius:12px;padding:18px;box-shadow:0 6px 24px rgba(10,10,10,0.06)}
+    h1{margin:0 0 8px;font-size:20px}
+    p.small{margin:0 0 14px;color:#555}
+    .controls{display:flex;gap:10px;flex-wrap:wrap}
+    input[type=file]{flex:1}
+    select, button{padding:10px;border-radius:8px;border:1px solid #ddd;background:#fff}
+    #preview{display:block;width:100%;margin-top:16px;border-radius:8px;border:1px solid #e6e6e6}
+    .row{display:flex;gap:10px;margin-top:12px;align-items:center}
+    .note{font-size:13px;color:#666;margin-top:12px}
+    .actions{display:flex;gap:8px;margin-top:12px}
+    .btn-primary{background:var(--accent);color:#fff;border:0;padding:10px 14px;border-radius:8px;cursor:pointer}
+    .btn-ghost{background:#fff;border:1px solid #ddd;cursor:pointer}
+    footer{font-size:13px;color:#777;margin-top:14px}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>AI Photo Resize Tool (Prototype)</h1>
+    <p class="small">Image ko bina crop kiye selected ratio mein fit karega. (AI fill abhi placeholder hai.)</p>
+
+    <div class="controls">
+      <input id="file" type="file" accept="image/*">
+      <select id="ratio">
+        <option value="1:1">Instagram / Square (1:1)</option>
+        <option value="9:16">Story / Reel (9:16)</option>
+        <option value="16:9">YouTube Thumb (16:9)</option>
+        <option value="4:5">Facebook Post (4:5)</option>
+        <option value="2:1">Facebook Cover approx (2:1)</option>
+      </select>
+      <button id="process" class="btn-primary">Resize</button>
+      <button id="download" class="btn-ghost" style="display:none">Download</button>
+    </div>
+
+    <canvas id="canvas" style="display:none"></canvas>
+    <img id="preview" alt="Preview will appear here">
+
+    <div class="note">
+      ⚠️ AI auto-fill (outpaint) ke liye backend/API chahiye. Ye client-side prototype pe *letterbox/fit* aur download ka feature kaam karta hai.
+    </div>
+
+    <div class="actions">
+      <button id="fillDemo" class="btn-ghost">Demo: Simple Blur-Extend (client)</button>
+      <button id="reset" class="btn-ghost">Reset</button>
+    </div>
+
+    <footer>Built for demo • Upload koi bhi image, Resize karo, aur Download karo.</footer>
+  </div>
+
+  <script>
+    const fileEl = document.getElementById('file');
+    const ratioEl = document.getElementById('ratio');
+    const processBtn = document.getElementById('process');
+    const preview = document.getElementById('preview');
+    const canvas = document.getElementById('canvas');
+    const downloadBtn = document.getElementById('download');
+    const fillDemo = document.getElementById('fillDemo');
+    const resetBtn = document.getElementById('reset');
+
+    let lastDataUrl = null;
+
+    processBtn.onclick = () => {
+      const f = fileEl.files[0];
+      if(!f) return alert('Kripya image upload karein');
+      const img = new Image();
+      img.onload = () => {
+        const [wRatio, hRatio] = ratioEl.value.split(':').map(Number);
+        const targetW = 900; // fixed pixel baseline
+        const targetH = Math.round((targetW * hRatio) / wRatio);
+
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+
+        // Placeholder background (light gray)
+        ctx.fillStyle = '#efefef';
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+
+        // Calculate fit (contain) - no cropping
+        const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+        const iw = img.width * scale;
+        const ih = img.height * scale;
+        const x = (canvas.width - iw) / 2;
+        const y = (canvas.height - ih) / 2;
+
+        // Draw image centered
+        ctx.drawImage(img, x, y, iw, ih);
+
+        // If empty areas exist, mark them with soft gradient edges so user can see
+        // (Actual AI fill would replace this step)
+        // Save preview
+        lastDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+        preview.src = lastDataUrl;
+        downloadBtn.style.display = 'inline-block';
+      };
+      img.onerror = () => alert('Image load failed');
+      img.src = URL.createObjectURL(f);
+    };
+
+    downloadBtn.onclick = () => {
+      if(!lastDataUrl) return;
+      const a = document.createElement('a');
+      a.href = lastDataUrl;
+      a.download = 'resized.jpg';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+
+    fillDemo.onclick = () => {
+      // Simple visual demo that stretches a blurred copy into margins (client-side only)
+      if(!canvas.width) return alert('Pehle Resize kar ke preview dekho');
+      const ctx = canvas.getContext('2d');
+      // create small temp canvas from the existing image center
+      const temp = document.createElement('canvas');
+      temp.width = canvas.width;
+      temp.height = canvas.height;
+      const tctx = temp.getContext('2d');
+      // draw current canvas scaled up slightly and blur (cheap blur using globalAlpha layers)
+      tctx.globalAlpha = 0.5;
+      for(let i=0;i<6;i++){
+        tctx.drawImage(canvas, -i*6, -i*6, canvas.width + i*12, canvas.height + i*12);
+      }
+      // overlay blurred background behind main image
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.drawImage(temp, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      lastDataUrl = canvas.toDataURL('image/jpeg',0.92);
+      preview.src = lastDataUrl;
+      alert('Demo fill applied (visual only). Real AI fill needs server-side model.');
+    };
+
+    resetBtn.onclick = () => {
+      preview.src = '';
+      canvas.width = canvas.height = 0;
+      downloadBtn.style.display = 'none';
+      fileEl.value = '';
+    };
+  </script>
+</body>
+</html>
